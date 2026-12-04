@@ -18,7 +18,8 @@
     FER_PROPOSALS: 'dobbleyou_fer_proposals'
   };
 
-  const FER_DEFAULT_PIN = 'fer2026'; // Clave de acceso privado para Fer
+  const FER_ADMIN_EMAIL = 'dobbleyou.fer@gmail.com';
+  const NOTIFY_CC_EMAIL = 'lafer.mentora@gmail.com';
 
   // Configuración de Firebase Proyecto dobbleyou-web
   const FIREBASE_CONFIG = {
@@ -32,22 +33,24 @@
   };
 
   let firestoreDb = null;
+  let firebaseAuth = null;
   let isFirebaseReady = false;
 
-  // Inicialización segura de Firebase Firestore
+  // Inicialización segura de Firebase Firestore y Auth
   function initFirebase() {
     try {
       if (window.firebase && !window.firebase.apps.length) {
         window.firebase.initializeApp(FIREBASE_CONFIG);
+      }
+      if (window.firebase && window.firebase.apps.length) {
         firestoreDb = window.firebase.firestore();
-        isFirebaseReady = true;
-        console.log('[DoBBleYou] Firebase inicializado con éxito para dobbleyou-web.');
-      } else if (window.firebase && window.firebase.apps.length) {
-        firestoreDb = window.firebase.firestore();
+        if (typeof window.firebase.auth === 'function') {
+          firebaseAuth = window.firebase.auth();
+        }
         isFirebaseReady = true;
       }
     } catch (err) {
-      console.warn('[DoBBleYou] Firebase Firestore no está disponible en este momento. Se utilizará persistencia local segura.', err);
+      console.warn('[DoBBleYou] Firebase no está disponible en este momento. Se utilizará persistencia local segura.', err);
       isFirebaseReady = false;
     }
   }
@@ -1667,6 +1670,123 @@
     document.getElementById('btnSubmitDiagnosis').addEventListener('click', handleDiagnosisSubmission);
   }
 
+  // Limpia campos internos de estado local antes de enviar a Firestore
+  function buildFirestorePayload(item) {
+    return {
+      id: item.id,
+      createdAt: item.createdAt || new Date().toISOString(),
+      status: item.status || 'Recibido',
+      negocio: String(item.negocio || 'Negocio sin nombre').slice(0, 200),
+      contacto: String(item.contacto || 'Sin contacto').slice(0, 200),
+      correo: String(item.correo || 'sin-correo@pendiente.cl').slice(0, 200),
+      modeloPrecio: item.modeloPrecio || 'fixed',
+      queVendes: item.queVendes || 'servicios',
+      prioridades: Array.isArray(item.prioridades) ? item.prioridades.slice(0, 4) : [],
+      respuestas: (item.respuestas && typeof item.respuestas === 'object') ? item.respuestas : {},
+      notasInternasFer: item.notasInternasFer || '',
+      propuestasAutomatizacion: Array.isArray(item.propuestasAutomatizacion) ? item.propuestasAutomatizacion : []
+    };
+  }
+
+  // Envía aviso por correo a Fer (con CC) cuando se completa un diagnóstico
+  async function sendEmailNotification(item, isRecovered = false) {
+    try {
+      const prioridadesText = (item.prioridades && item.prioridades.length)
+        ? item.prioridades.map((p, i) => `${i + 1}. ${p}`).join('\n')
+        : 'Sin prioridades especificadas';
+
+      const body = {
+        _subject: `${isRecovered ? '[Rescatado] ' : ''}Nuevo diagnóstico DoBBleYou: ${item.negocio}`,
+        _cc: NOTIFY_CC_EMAIL,
+        _template: 'table',
+        _captcha: 'false',
+        Negocio: item.negocio,
+        Contacto: item.contacto,
+        Correo_Cliente: item.correo,
+        Tipo_Oferta: item.queVendes,
+        Modelo_Precios: item.modeloPrecio,
+        Fecha: new Date(item.createdAt).toLocaleString('es-CL'),
+        Prioridades: prioridadesText,
+        Ver_Panel_Fer: 'https://dobbleyou.vercel.app/diagnostico/admin'
+      };
+
+      const resp = await fetch(`https://formsubmit.co/ajax/${FER_ADMIN_EMAIL}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify(body)
+      });
+      return resp.ok;
+    } catch (err) {
+      console.warn('[DoBBleYou] No se pudo enviar la notificación por correo:', err);
+      return false;
+    }
+  }
+
+  // Rescata y sincroniza envíos guardados localmente que no alcanzaron a subir a Firestore
+  async function syncPendingSubmissions() {
+    if (!firestoreDb || !isFirebaseReady) return;
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUBMISSIONS) || '[]');
+    } catch (e) {
+      return;
+    }
+    if (!Array.isArray(list) || !list.length) return;
+
+    let recoveredCount = 0;
+    let updated = false;
+
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item || !item.id) continue;
+
+      if (item.syncedToCloud !== true) {
+        try {
+          const cleanDoc = buildFirestorePayload(item);
+          await firestoreDb.collection('diagnosticos').doc(cleanDoc.id).set(cleanDoc);
+          item.syncedToCloud = true;
+          updated = true;
+          recoveredCount++;
+
+          if (item.notifiedByEmail !== true) {
+            const notified = await sendEmailNotification(cleanDoc, true);
+            if (notified) item.notifiedByEmail = true;
+          }
+        } catch (err) {
+          console.warn('[DoBBleYou] Error al sincronizar envío pendiente:', err);
+        }
+      }
+    }
+
+    if (updated) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(list));
+      } catch (e) {}
+    }
+
+    if (recoveredCount > 0) {
+      const root = document.getElementById('diagAppRoot');
+      if (root) {
+        const notice = document.createElement('div');
+        notice.style.cssText = 'background: #D1FAE5; border: 1.5px solid #10B981; color: #065F46; border-radius: 14px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.92rem;';
+        notice.innerHTML = `
+          <div>
+            <strong>✓ Diagnóstico sincronizado:</strong> Detecté el diagnóstico que completaste anteriormente en este navegador y ya quedó enviado a Fer.
+          </div>
+          <button type="button" id="btnDownloadRecoveredTxt" class="btn-diag btn-diag-secondary" style="padding: 0.4rem 1rem; font-size: 0.82rem;">
+            Descargar copia (TXT)
+          </button>
+        `;
+        root.prepend(notice);
+        const btnDl = document.getElementById('btnDownloadRecoveredTxt');
+        if (btnDl) btnDl.addEventListener('click', downloadClientSummaryTxt);
+      }
+    }
+  }
+
   // ---------- ENVÍO DEL DIAGNÓSTICO ----------
   async function handleDiagnosisSubmission() {
     const consent = document.getElementById('consentCheckbox');
@@ -1697,30 +1817,39 @@
       propuestasAutomatizacion: []
     };
 
-    let saveSuccess = false;
+    const cleanFirestoreDoc = buildFirestorePayload(submissionPayload);
+    let firestoreSaved = false;
+    let localSaved = false;
 
-    // 1. Guardar siempre en LocalStorage (Registro persistente y seguro)
+    // 1. Guardar en Firestore
+    if (firestoreDb && isFirebaseReady) {
+      try {
+        await firestoreDb.collection('diagnosticos').doc(cleanFirestoreDoc.id).set(cleanFirestoreDoc);
+        firestoreSaved = true;
+        console.log('[DoBBleYou] Diagnóstico guardado exitosamente en Firestore.');
+      } catch (fErr) {
+        console.warn('[DoBBleYou] Error al guardar en Firestore:', fErr);
+      }
+    }
+
+    // 2. Enviar aviso por correo a Fer (con CC)
+    const emailSent = await sendEmailNotification(cleanFirestoreDoc, false);
+
+    // 3. Guardar respaldo en LocalStorage con estado de sincronización
     try {
       const existing = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUBMISSIONS) || '[]');
-      existing.unshift(submissionPayload);
+      existing.unshift({
+        ...cleanFirestoreDoc,
+        syncedToCloud: firestoreSaved,
+        notifiedByEmail: emailSent
+      });
       localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(existing));
-      saveSuccess = true;
+      localSaved = true;
     } catch (e) {
       console.warn('Error al guardar en almacenamiento local:', e);
     }
 
-    // 2. Guardar en Firestore si está disponible
-    if (firestoreDb && isFirebaseReady) {
-      try {
-        await firestoreDb.collection('diagnosticos').doc(submissionPayload.id).set(submissionPayload);
-        saveSuccess = true;
-        console.log('[DoBBleYou] Diagnóstico guardado exitosamente en Firestore.');
-      } catch (fErr) {
-        console.warn('[DoBBleYou] Error al conectar con Firestore. Guardado localmente con éxito.', fErr);
-      }
-    }
-
-    if (saveSuccess) {
+    if (firestoreSaved || localSaved) {
       // Limpiar borrador temporal para no dejarlo pendiente
       clearDraft();
       goToStage('exito');
@@ -1894,44 +2023,70 @@
       const container = document.getElementById(containerId);
       if (!container) return;
 
-      const hasAuth = sessionStorage.getItem(STORAGE_KEYS.FER_AUTH) === 'true';
-      if (hasAuth) {
-        this.isAuthenticated = true;
-        this.renderDashboard(container);
+      if (firebaseAuth) {
+        container.innerHTML = `<div style="text-align: center; padding: 3rem; color: var(--diag-text-muted);">Verificando sesión privada de Fer...</div>`;
+        firebaseAuth.onAuthStateChanged((user) => {
+          if (user && user.email === FER_ADMIN_EMAIL) {
+            this.isAuthenticated = true;
+            this.renderDashboard(container);
+          } else {
+            this.isAuthenticated = false;
+            this.renderLogin(container, user ? `La cuenta ${user.email} no tiene acceso. Inicia sesión con ${FER_ADMIN_EMAIL}.` : '');
+          }
+        });
       } else {
-        this.renderLogin(container);
+        this.renderLogin(container, 'Firebase Auth no está disponible en este momento.');
       }
     },
 
-    renderLogin(container) {
+    renderLogin(container, errorMsg = '') {
       container.innerHTML = `
-        <div style="max-width: 420px; margin: 3rem auto; padding: 2.25rem; background: #FFFFFF; border-radius: var(--radius-lg); border: 1.5px solid var(--diag-border); box-shadow: var(--diag-shadow-lg); text-align: center;">
+        <div style="max-width: 440px; margin: 3rem auto; padding: 2.25rem; background: #FFFFFF; border-radius: var(--radius-lg); border: 1.5px solid var(--diag-border); box-shadow: var(--diag-shadow-lg); text-align: center;">
           <div style="width: 52px; height: 52px; background: var(--color-charcoal); border-radius: 50%; display: grid; place-content: center; margin: 0 auto 1.25rem;">
             <svg width="24" height="24" fill="none" stroke="#5CE1E6" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
           </div>
           <h2 style="font-size: 1.4rem; font-weight: 800; color: var(--color-charcoal); margin-bottom: 0.5rem;">Vista Privada para Fer</h2>
-          <p style="font-size: 0.88rem; color: var(--diag-text-muted); margin-bottom: 1.5rem;">Ingresa tu clave de acceso para revisar diagnósticos, notas y fichas de automatización.</p>
+          <p style="font-size: 0.88rem; color: var(--diag-text-muted); margin-bottom: 1.5rem;">Inicia sesión con tu cuenta Google de DoBBleYou (<strong>${FER_ADMIN_EMAIL}</strong>) para revisar diagnósticos, notas y fichas de automatización.</p>
           
-          <form id="ferLoginForm" style="display: flex; flex-direction: column; gap: 1rem;">
-            <input type="password" id="ferPinInput" class="diag-input" placeholder="Clave de acceso de Fer" style="text-align: center; font-size: 1.1rem; letter-spacing: 0.1em;" required autofocus>
-            <div id="ferLoginError" style="display: none; font-size: 0.82rem; color: var(--diag-danger); font-weight: 600;">Clave incorrecta. Inténtalo de nuevo.</div>
-            <button type="submit" class="btn-diag btn-diag-dark" style="width: 100%;">Ingresar al panel privado</button>
-          </form>
+          <div id="ferLoginError" style="display: ${errorMsg ? 'block' : 'none'}; font-size: 0.82rem; color: var(--diag-danger); font-weight: 600; margin-bottom: 1rem; padding: 0.75rem; background: #FEE2E2; border-radius: var(--radius-sm);">${errorMsg}</div>
+          
+          <button type="button" id="btnFerGoogleLogin" class="btn-diag btn-diag-dark" style="width: 100%; justify-content: center;">
+            Iniciar sesión con Google
+          </button>
           <div style="margin-top: 1.25rem; font-size: 0.78rem; color: var(--diag-text-light);">Acceso restringido · DoBBleYou 2026</div>
         </div>
       `;
 
-      document.getElementById('ferLoginForm').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const pin = document.getElementById('ferPinInput').value.trim();
-        if (pin === FER_DEFAULT_PIN || pin === 'fer' || pin === 'admin') {
-          sessionStorage.setItem(STORAGE_KEYS.FER_AUTH, 'true');
-          this.isAuthenticated = true;
-          this.renderDashboard(container);
-        } else {
-          document.getElementById('ferLoginError').style.display = 'block';
-        }
-      });
+      const btnGoogle = document.getElementById('btnFerGoogleLogin');
+      if (btnGoogle) {
+        btnGoogle.addEventListener('click', async () => {
+          if (!firebaseAuth) return;
+          const errBox = document.getElementById('ferLoginError');
+          if (errBox) errBox.style.display = 'none';
+          const provider = new window.firebase.auth.GoogleAuthProvider();
+          provider.setCustomParameters({ login_hint: FER_ADMIN_EMAIL });
+          try {
+            const res = await firebaseAuth.signInWithPopup(provider);
+            if (res.user && res.user.email !== FER_ADMIN_EMAIL) {
+              await firebaseAuth.signOut();
+              if (errBox) {
+                errBox.textContent = `La cuenta ${res.user.email} no está autorizada. Usa ${FER_ADMIN_EMAIL}.`;
+                errBox.style.display = 'block';
+              }
+            }
+          } catch (err) {
+            if (err.code === 'auth/popup-blocked') {
+              await firebaseAuth.signInWithRedirect(provider);
+            } else {
+              console.warn('Error al iniciar sesión con Google:', err);
+              if (errBox) {
+                errBox.textContent = 'No se pudo iniciar sesión: ' + (err.message || err.code);
+                errBox.style.display = 'block';
+              }
+            }
+          }
+        });
+      }
     },
 
     async fetchSubmissions() {
@@ -2058,8 +2213,10 @@
       `;
 
       // Event Listeners
-      document.getElementById('btnFerLogout').addEventListener('click', () => {
-        sessionStorage.removeItem(STORAGE_KEYS.FER_AUTH);
+      document.getElementById('btnFerLogout').addEventListener('click', async () => {
+        if (firebaseAuth) {
+          try { await firebaseAuth.signOut(); } catch (e) {}
+        }
         this.isAuthenticated = false;
         this.renderLogin(container);
       });
@@ -2487,6 +2644,7 @@
     } else {
       loadDraft();
       renderCurrentStage();
+      syncPendingSubmissions();
     }
 
     // Listener para cambio de hash dinámico

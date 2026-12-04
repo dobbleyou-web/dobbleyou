@@ -1,0 +1,161 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: diagnosticos
+    // Document ID: {docId} (must match request.resource.data.id, e.g., diag_<timestamp>_<rand>)
+    // Fields:
+    //   - id: string (required, immutable, 1..100 chars, must equal docId)
+    //   - createdAt: string (required, immutable, ISO 8601 timestamp, 1..64 chars)
+    //   - status: string (required, 'Recibido' on create; one of ['Recibido', 'En revisión', 'Pendiente de información', 'Propuesta definida'] on update)
+    //   - negocio: string (required, 1..200 chars)
+    //   - contacto: string (required, 1..200 chars)
+    //   - correo: string (required, 1..200 chars)
+    //   - modeloPrecio: string (required, 1..50 chars)
+    //   - queVendes: string (required, 1..50 chars)
+    //   - prioridades: list (required, max 4 items)
+    //   - respuestas: map (required, max 100 entries)
+    //   - notasInternasFer: string (optional, empty on create, 0..10000 chars on update)
+    //   - propuestasAutomatizacion: list (optional, empty on create, max 50 items on update)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isFerAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email == 'dobbleyou.fer@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidList(listData, maxSize) {
+      return listData is list && listData.size() <= maxSize;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidDiagnosticoStatus(status) {
+      return status is string &&
+             status in [
+               'Recibido',
+               'En revisión',
+               'Pendiente de información',
+               'Propuesta definida'
+             ];
+    }
+
+    function isValidDiagnostico(data, docId) {
+      let requiredFields = [
+        'id',
+        'createdAt',
+        'status',
+        'negocio',
+        'contacto',
+        'correo',
+        'modeloPrecio',
+        'queVendes',
+        'prioridades',
+        'respuestas'
+      ];
+      let allowedFields = [
+        'id',
+        'createdAt',
+        'status',
+        'negocio',
+        'contacto',
+        'correo',
+        'modeloPrecio',
+        'queVendes',
+        'prioridades',
+        'respuestas',
+        'notasInternasFer',
+        'propuestasAutomatizacion'
+      ];
+
+      return hasRequiredFields(requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             validStringLength('id', 1, 100) &&
+             data.id == docId &&
+             validStringLength('createdAt', 1, 64) &&
+             isValidDiagnosticoStatus(data.status) &&
+             validStringLength('negocio', 1, 200) &&
+             validStringLength('contacto', 1, 200) &&
+             validStringLength('correo', 1, 200) &&
+             validStringLength('modeloPrecio', 1, 50) &&
+             validStringLength('queVendes', 1, 50) &&
+             isValidList(data.prioridades, 4) &&
+             data.respuestas is map &&
+             data.respuestas.size() <= 100 &&
+             isValidOptionalString('notasInternasFer', 0, 10000) &&
+             (!('propuestasAutomatizacion' in data) ||
+              isValidList(data.propuestasAutomatizacion, 50));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /diagnosticos/{docId} {
+      // Only Fer (verified admin email) can read, update, or delete diagnostics
+      allow read: if isFerAdmin();
+
+      // Public visitors can submit a new diagnostic with strict schema & status validation
+      allow create: if isValidDiagnostico(request.resource.data, docId) &&
+                       request.resource.data.status == 'Recibido' &&
+                       (!('notasInternasFer' in request.resource.data) ||
+                        request.resource.data.notasInternasFer == '') &&
+                       (!('propuestasAutomatizacion' in request.resource.data) ||
+                        request.resource.data.propuestasAutomatizacion.size() == 0);
+
+      // Only Fer can update diagnostics; immutable fields and schema remain enforced
+      allow update: if isFerAdmin() &&
+                       isValidDiagnostico(request.resource.data, docId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']);
+
+      allow delete: if isFerAdmin();
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
