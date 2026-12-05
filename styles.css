@@ -982,107 +982,75 @@ button, input, textarea, select {
 }
 
 .showcase-card {
-  width: 360px;
+  width: 380px;
   background: var(--color-charcoal-card);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-lg);
   overflow: hidden;
-  transition: all var(--transition-smooth);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
+  transition: transform var(--transition-smooth), border-color var(--transition-smooth), box-shadow var(--transition-smooth);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
   position: relative;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .showcase-card:hover {
-  transform: translateY(-8px);
-  border-color: var(--color-cyan);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5), 0 0 20px var(--color-cyan-glow);
+  transform: translateY(-6px);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.45);
 }
 
-.showcase-card-browser-bar {
-  background: #1B1C21;
-  padding: 0.6rem 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+.showcase-card-media {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #17181c;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.browser-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.dot-red { background: #EF4444; }
-.dot-yellow { background: var(--color-cyan); }
-.dot-green { background: #10B981; }
-
-.browser-url-pill {
-  margin-left: 0.6rem;
-  font-size: 0.68rem;
-  color: #9CA3AF;
-  background: rgba(255, 255, 255, 0.06);
-  padding: 0.2rem 0.6rem;
-  border-radius: var(--radius-full);
-  display: inline-block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.showcase-card-preview {
-  height: 190px;
   position: relative;
-  overflow: hidden;
-  background: #2A2D35;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  padding: 1.5rem;
-  text-align: center;
 }
 
-.showcase-badge-pill {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  padding: 0.25rem 0.6rem;
-  border-radius: var(--radius-full);
-  letter-spacing: 0.05em;
+.showcase-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.badge-app {
-  background: rgba(92, 225, 230, 0.2);
-  color: var(--color-cyan);
-  border: 1px solid var(--color-cyan);
-}
-
-.badge-web {
-  background: rgba(255, 255, 255, 0.15);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+.showcase-card:hover .showcase-card-img {
+  transform: scale(1.03);
 }
 
 .showcase-card-info {
-  padding: 1.4rem;
+  padding: 1.35rem 1.45rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.showcase-card-domain {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--color-gray-400);
+  margin-bottom: 0.35rem;
 }
 
 .showcase-card-title {
-  font-size: 1.25rem;
-  font-weight: 800;
+  font-size: 1.2rem;
+  font-weight: 700;
   color: var(--color-white);
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.45rem;
 }
 
 .showcase-card-desc {
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   color: #B5B9C5;
   line-height: 1.55;
-  margin-bottom: 1.2rem;
+  margin-bottom: 1.25rem;
+  flex: 1;
 }
 
 .showcase-card-footer {
@@ -1090,10 +1058,21 @@ button, input, textarea, select {
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding-top: 0.8rem;
-  font-size: 0.8rem;
-  color: var(--color-cyan);
+  padding-top: 0.85rem;
+  font-size: 0.78rem;
+  color: var(--color-gray-400);
+  font-weight: 500;
+}
+
+.showcase-card-link {
+  color: var(--color-white);
   font-weight: 600;
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.showcase-card-link:hover {
+  color: var(--color-cyan);
 }
 
 /* ==================== SQUARESPACE-STYLE GUIDED BUILDER ==================== */
