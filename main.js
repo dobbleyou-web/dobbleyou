@@ -426,26 +426,117 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ==================== 4. B12 DRAGGABLE APP SHOWCASE TRACK ====================
   const slider = document.getElementById('showcaseSlider');
-  let isDown = false;
-  let startX;
-  let scrollLeft;
+  const prevBtn = document.getElementById('showcasePrev');
+  const nextBtn = document.getElementById('showcaseNext');
+  const toggleAutoBtn = document.getElementById('showcaseToggleAuto');
 
   if (slider) {
+    let isDown = false;
+    let startX = 0;
+    let scrollLeftStart = 0;
+
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let userPaused = reducedMotionQuery.matches;
+    let isHovering = false;
+    let isFocused = false;
+    let interactionPauseUntil = 0;
+    let edgePauseUntil = 0;
+    let direction = 1; // 1 = derecha, -1 = izquierda
+    let lastTimestamp = null;
+    let virtualScroll = slider.scrollLeft;
+
+    const DRIFT_PX_PER_SEC = 22;
+    const EDGE_PAUSE_MS = 1400;
+    const INTERACTION_PAUSE_MS = 2200;
+
+    function updateToggleUI() {
+      if (!toggleAutoBtn) return;
+      const pauseIcon = toggleAutoBtn.querySelector('.icon-pause');
+      const playIcon = toggleAutoBtn.querySelector('.icon-play');
+      const label = toggleAutoBtn.querySelector('.showcase-toggle-label');
+
+      if (userPaused) {
+        if (pauseIcon) pauseIcon.hidden = true;
+        if (playIcon) playIcon.hidden = false;
+        if (label) label.textContent = 'Reanudar';
+        toggleAutoBtn.setAttribute('aria-label', 'Reanudar movimiento del carrusel');
+      } else {
+        if (pauseIcon) pauseIcon.hidden = false;
+        if (playIcon) playIcon.hidden = true;
+        if (label) label.textContent = 'Pausar';
+        toggleAutoBtn.setAttribute('aria-label', 'Pausar movimiento del carrusel');
+      }
+    }
+
+    function pauseForInteraction() {
+      interactionPauseUntil = performance.now() + INTERACTION_PAUSE_MS;
+      virtualScroll = slider.scrollLeft;
+    }
+
+    function stepAutoScroll(timestamp) {
+      if (lastTimestamp === null) {
+        lastTimestamp = timestamp;
+      }
+      const dt = Math.min(timestamp - lastTimestamp, 50) / 1000;
+      lastTimestamp = timestamp;
+
+      const maxScroll = slider.scrollWidth - slider.clientWidth;
+      const canAutoRun =
+        !userPaused &&
+        !isDown &&
+        !isHovering &&
+        !isFocused &&
+        maxScroll > 2 &&
+        timestamp >= interactionPauseUntil &&
+        timestamp >= edgePauseUntil;
+
+      if (canAutoRun) {
+        // Sincronizar si el usuario desplazó manualmente
+        if (Math.abs(virtualScroll - slider.scrollLeft) > 2) {
+          virtualScroll = slider.scrollLeft;
+        }
+
+        virtualScroll += direction * DRIFT_PX_PER_SEC * dt;
+
+        if (virtualScroll >= maxScroll) {
+          virtualScroll = maxScroll;
+          direction = -1;
+          edgePauseUntil = timestamp + EDGE_PAUSE_MS;
+        } else if (virtualScroll <= 0) {
+          virtualScroll = 0;
+          direction = 1;
+          edgePauseUntil = timestamp + EDGE_PAUSE_MS;
+        }
+
+        slider.scrollLeft = virtualScroll;
+      } else {
+        virtualScroll = slider.scrollLeft;
+      }
+
+      requestAnimationFrame(stepAutoScroll);
+    }
+
     slider.addEventListener('mousedown', (e) => {
       isDown = true;
       slider.classList.add('active');
       startX = e.pageX - slider.offsetLeft;
-      scrollLeft = slider.scrollLeft;
+      scrollLeftStart = slider.scrollLeft;
     });
 
     slider.addEventListener('mouseleave', () => {
       isDown = false;
+      isHovering = false;
       slider.classList.remove('active');
+    });
+
+    slider.addEventListener('mouseenter', () => {
+      isHovering = true;
     });
 
     slider.addEventListener('mouseup', () => {
       isDown = false;
       slider.classList.remove('active');
+      pauseForInteraction();
     });
 
     slider.addEventListener('mousemove', (e) => {
@@ -453,8 +544,55 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const x = e.pageX - slider.offsetLeft;
       const walk = (x - startX) * 1.5;
-      slider.scrollLeft = scrollLeft - walk;
+      slider.scrollLeft = scrollLeftStart - walk;
+      virtualScroll = slider.scrollLeft;
     });
+
+    slider.addEventListener('wheel', pauseForInteraction, { passive: true });
+    slider.addEventListener('touchstart', pauseForInteraction, { passive: true });
+    slider.addEventListener('focusin', () => {
+      isFocused = true;
+    });
+    slider.addEventListener('focusout', () => {
+      isFocused = false;
+      pauseForInteraction();
+    });
+
+    function scrollByCard(dir) {
+      const card = slider.querySelector('.showcase-card');
+      const step = card ? card.offsetWidth + 28 : 388;
+      pauseForInteraction();
+      slider.scrollBy({
+        left: dir * step,
+        behavior: reducedMotionQuery.matches ? 'auto' : 'smooth'
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => scrollByCard(-1));
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => scrollByCard(1));
+    }
+
+    if (toggleAutoBtn) {
+      toggleAutoBtn.addEventListener('click', () => {
+        userPaused = !userPaused;
+        virtualScroll = slider.scrollLeft;
+        updateToggleUI();
+      });
+    }
+
+    reducedMotionQuery.addEventListener('change', (e) => {
+      if (e.matches) {
+        userPaused = true;
+        updateToggleUI();
+      }
+    });
+
+    updateToggleUI();
+    requestAnimationFrame(stepAutoScroll);
   }
 
   // ==================== 5. SQUARESPACE-STYLE 4-STEP GUIDED BUILDER ====================
