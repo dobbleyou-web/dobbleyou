@@ -1630,7 +1630,7 @@
         <input type="checkbox" id="consentCheckbox" required>
         <div class="diag-consent-text">
           <label for="consentCheckbox" style="cursor: pointer; font-weight: 600;">
-            Consiento que Fer utilice mis respuestas para elaborar el diagnóstico y la propuesta de trabajo, de acuerdo con la política de privacidad de DoBBleYou.
+            Consiento que Fer utilice mis respuestas para elaborar el diagnóstico y la propuesta de trabajo, de acuerdo con la <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a> y los <a href="/terminos" target="_blank" rel="noopener">Términos y Condiciones</a> de DoBBleYou.
           </label>
           <div style="font-size: 0.8rem; color: var(--diag-text-muted); margin-top: 0.35rem;">
             Tus datos se manejan con estricta confidencialidad profesional y no serán compartidos con terceros.
